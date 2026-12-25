@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import os
 import re
 import shutil
 import threading
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -428,6 +430,97 @@ def get_diff(session_id: str) -> dict[str, Any]:
     except Exception as exc:
         return {"diff": f"(could not read diff: {exc})"}
     return {"diff": diff}
+
+
+WORKSPACE_SKIP_DIRS = {".git", "__pycache__", "node_modules", ".pytest_cache", ".venv", "venv"}
+MAX_PREVIEW_BYTES = 200_000
+
+
+def _get_workspace_root(session_id: str) -> Path:
+    with SessionLocal() as db:
+        rec = db.get(SessionRecord, session_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Session not found")
+        workspace = Path(rec.workspace_path).resolve()
+    if not workspace.exists():
+        raise HTTPException(status_code=404, detail="Workspace directory not found")
+    return workspace
+
+
+def _resolve_safe_workspace_file(workspace: Path, rel_path: str) -> Path:
+    if not rel_path or rel_path.startswith("/") or "\\" in rel_path:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    candidate = workspace / rel_path
+    if candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Symlinks are not allowed")
+    resolved = candidate.resolve()
+    if resolved == workspace or not resolved.is_relative_to(workspace):
+        raise HTTPException(status_code=400, detail="Path escapes workspace")
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return resolved
+
+
+@app.get("/api/sessions/{session_id}/files")
+def list_workspace_files(session_id: str) -> dict[str, Any]:
+    workspace = _get_workspace_root(session_id)
+    files: list[dict[str, Any]] = []
+    for cur, dirs, names in os.walk(workspace):
+        dirs[:] = sorted(d for d in dirs if d not in WORKSPACE_SKIP_DIRS)
+        cur_path = Path(cur)
+        for name in sorted(names):
+            full = cur_path / name
+            if full.is_symlink():
+                continue
+            rel = full.relative_to(workspace).as_posix()
+            try:
+                size = full.stat().st_size
+            except OSError:
+                continue
+            files.append({"path": rel, "size": size})
+            if len(files) >= 500:
+                return {"files": files, "truncated": True}
+    return {"files": files, "truncated": False}
+
+
+@app.get("/api/sessions/{session_id}/file")
+def read_workspace_file(
+    session_id: str,
+    path: str = Query(..., min_length=1, max_length=500),
+) -> dict[str, Any]:
+    workspace = _get_workspace_root(session_id)
+    target = _resolve_safe_workspace_file(workspace, path)
+    size = target.stat().st_size
+    if size > MAX_PREVIEW_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File is too large to preview ({size} bytes). Use Download ZIP.",
+        )
+    content = target.read_text(encoding="utf-8", errors="replace")
+    return {"path": path, "size": size, "content": content}
+
+
+@app.get("/api/sessions/{session_id}/download")
+def download_workspace_zip(session_id: str) -> StreamingResponse:
+    workspace = _get_workspace_root(session_id)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for cur, dirs, names in os.walk(workspace):
+            dirs[:] = sorted(d for d in dirs if d not in WORKSPACE_SKIP_DIRS)
+            cur_path = Path(cur)
+            for name in sorted(names):
+                full = cur_path / name
+                if full.is_symlink() or not full.is_file():
+                    continue
+                arcname = full.relative_to(workspace).as_posix()
+                zf.write(full, arcname=arcname)
+    buf.seek(0)
+    filename = f"codevault-{session_id}.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.delete("/api/sessions/{session_id}")
