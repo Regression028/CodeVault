@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GitCompare, Play, Square } from "lucide-react";
+import { Download, FolderCode, GitCompare, Play, Square } from "lucide-react";
 import { api, subscribeToSession } from "./api/client";
 import { DiffViewer } from "./components/DiffViewer";
 import { EventTimeline } from "./components/EventTimeline";
+import { FilesPanel } from "./components/FilesPanel";
 import { Sidebar } from "./components/Sidebar";
 import type {
   AgentEvent,
@@ -19,7 +20,9 @@ export function App() {
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [diff, setDiff] = useState<string>("(no changes)");
-  const [showDiff, setShowDiff] = useState(true);
+  const [showInspector, setShowInspector] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<"diff" | "files">("diff");
+  const [filesRefreshSignal, setFilesRefreshSignal] = useState(0);
   const [diffLoading, setDiffLoading] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +89,11 @@ export function App() {
       if (ev.type === "diff" && typeof ev.payload.diff === "string") {
         setDiff(ev.payload.diff);
       }
+      if (ev.type === "tool_result" && (ev.payload.tool === "write_file" || ev.payload.tool === "edit_file")) {
+        setFilesRefreshSignal((n) => n + 1);
+      }
       if (ev.type === "done") {
+        setFilesRefreshSignal((n) => n + 1);
         void refreshSessions();
         void api.getSession(activeId).then((detail) => {
           if (!cancelled) setActiveSession(detail);
@@ -194,10 +201,10 @@ export function App() {
             )}
             <button
               className="btn-ghost"
-              onClick={() => setShowDiff((v) => !v)}
+              onClick={() => setShowInspector((v) => !v)}
             >
-              <GitCompare size={14} />
-              {showDiff ? "Hide Diff" : "Show Diff"}
+              <FolderCode size={14} />
+              {showInspector ? "Hide Panel" : "Show Panel"}
             </button>
           </div>
         </header>
@@ -241,12 +248,46 @@ export function App() {
         </div>
       </main>
 
-      {showDiff && activeId && (
-        <DiffViewer
-          diff={diff}
-          onRefresh={() => void refreshDiff(activeId)}
-          loading={diffLoading}
-        />
+      {showInspector && activeId && (
+        <aside className="inspector-pane">
+          <div className="inspector-tabs">
+            <button
+              className={`inspector-tab ${inspectorTab === "diff" ? "active" : ""}`}
+              onClick={() => setInspectorTab("diff")}
+            >
+              <GitCompare size={14} />
+              Diff
+            </button>
+            <button
+              className={`inspector-tab ${inspectorTab === "files" ? "active" : ""}`}
+              onClick={() => setInspectorTab("files")}
+            >
+              <FolderCode size={14} />
+              Files
+            </button>
+            <a
+              className="btn-ghost zip-btn inspector-zip"
+              href={api.downloadUrl(activeId)}
+              download
+              title="Download workspace as ZIP"
+            >
+              <Download size={13} />
+              ZIP
+            </a>
+          </div>
+          {inspectorTab === "diff" ? (
+            <DiffViewer
+              diff={diff}
+              onRefresh={() => void refreshDiff(activeId)}
+              loading={diffLoading}
+            />
+          ) : (
+            <FilesPanel
+              sessionId={activeId}
+              refreshSignal={filesRefreshSignal}
+            />
+          )}
+        </aside>
       )}
     </div>
   );

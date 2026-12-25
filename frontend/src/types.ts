@@ -58,3 +58,8 @@ export interface CreateSessionInput {
   source_repo_path?: string;
   model?: string;
 }
+
+export interface WorkspaceFile {
+  path: string;
+  size: number;
+}

@@ -4,6 +4,7 @@ import type {
   HealthInfo,
   SessionDetail,
   SessionSummary,
+  WorkspaceFile,
 } from "../types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -57,6 +58,21 @@ export const api = {
 
   getDiff(sessionId: string): Promise<{ diff: string }> {
     return request<{ diff: string }>(`/api/sessions/${sessionId}/diff`);
+  },
+
+  listFiles(sessionId: string): Promise<{ files: WorkspaceFile[]; truncated: boolean }> {
+    return request(`/api/sessions/${sessionId}/files`);
+  },
+
+  readFile(
+    sessionId: string,
+    path: string
+  ): Promise<{ path: string; size: number; content: string }> {
+    return request(`/api/sessions/${sessionId}/file?path=${encodeURIComponent(path)}`);
+  },
+
+  downloadUrl(sessionId: string): string {
+    return `/api/sessions/${sessionId}/download`;
   },
 
   deleteSession(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {

@@ -577,24 +577,209 @@ body,
   font-size: 12px;
 }
 
-/* ── Diff Viewer ─────────────────────────────────────────────────────────── */
-.diff-pane {
-  width: 40%;
-  max-width: 520px;
-  min-width: 300px;
+/* ── Inspector Pane (Diff & Files) ───────────────────────────────────────── */
+.inspector-pane {
+  width: 42%;
+  max-width: 560px;
+  min-width: 320px;
   background: var(--panel);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.inspector-tabs {
+  height: 56px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+}
+
+.inspector-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.inspector-tab:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.inspector-tab.active {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.inspector-zip {
+  margin-left: auto;
+  text-decoration: none;
+}
+
+.zip-btn {
+  text-decoration: none;
+  font-size: 12px;
+  padding: 4px 9px;
+}
+
+.diff-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .diff-header {
-  height: 56px;
+  height: 40px;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.files-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.files-toolbar {
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.files-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.files-empty {
+  padding: 18px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.error-text {
+  color: var(--err);
+}
+
+.files-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.file-row:hover {
+  background: var(--surface);
+}
+
+.file-row.active {
+  background: var(--accent-bg);
+  border-color: rgba(88, 166, 255, 0.3);
+  color: var(--accent);
+}
+
+.file-row-path {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-row-size {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.file-preview {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.file-preview-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.file-code {
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 0;
+}
+
+.file-code-line {
+  display: flex;
+  padding: 0 12px 0 0;
+  white-space: pre;
+}
+
+.line-num {
+  width: 42px;
+  min-width: 42px;
+  padding-right: 10px;
+  text-align: right;
+  color: #545d68;
+  user-select: none;
+}
+
+.line-text {
+  color: #c9d1d9;
 }
 
 .diff-title {
