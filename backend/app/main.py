@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import shutil
 import threading
 import uuid
@@ -60,9 +62,85 @@ cancel_flags: dict[str, threading.Event] = {}
 active_threads: dict[str, threading.Thread] = {}
 _sandbox_singleton: DockerSandboxManager | None = None
 
-COPY_IGNORE = shutil.ignore_patterns(
-    ".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".DS_Store"
+COPY_IGNORE_PATTERNS = shutil.ignore_patterns(
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".DS_Store",
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa*",
+    "id_ed25519*",
+    ".netrc",
 )
+
+SECRET_ENV_VARS = (
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_API_KEY",
+    "OPENROUTER_API_KEY",
+)
+
+_SECRET_PATTERN = re.compile(
+    r"(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|Bearer\s+[0-9A-Za-z._-]{20,})"
+)
+
+_BLOCKED_SOURCE_ROOTS = (
+    Path("/etc"),
+    Path("/var"),
+    Path("/usr"),
+    Path("/System"),
+    Path("/Library"),
+    Path.home() / ".ssh",
+    Path.home() / ".aws",
+    Path.home() / ".gnupg",
+    Path.home() / ".config",
+    Path.home() / ".docker",
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Scrub loaded API keys and common token patterns before persisting or streaming text."""
+    if not text:
+        return text
+    cleaned = text
+    for var in SECRET_ENV_VARS:
+        val = os.getenv(var, "").strip()
+        if len(val) >= 8:
+            cleaned = cleaned.replace(val, "[REDACTED]")
+    return _SECRET_PATTERN.sub("[REDACTED]", cleaned)
+
+
+def _safe_copy_ignore(directory: str, entries: list[str]) -> set[str]:
+    """Ignore secret files, build artifacts, and any symlinks when copying a repo."""
+    ignored = set(COPY_IGNORE_PATTERNS(directory, entries))
+    base = Path(directory)
+    for name in entries:
+        if (base / name).is_symlink():
+            ignored.add(name)
+    return ignored
+
+
+def _is_blocked_source(src: Path) -> bool:
+    home = Path.home().resolve()
+    root = PROJECT_ROOT.resolve()
+    if src == Path("/") or src == home:
+        return True
+    if src == root or root.is_relative_to(src) or src.is_relative_to(root):
+        return True
+    for blocked in _BLOCKED_SOURCE_ROOTS:
+        b = blocked.resolve()
+        if src == b or src.is_relative_to(b):
+            return True
+    return False
 
 
 def get_sandbox() -> DockerSandboxManager:
@@ -114,16 +192,33 @@ def _prepare_workspace(session_id: str, source_repo_path: str | None) -> Path:
         if not src.exists() or not src.is_dir():
             raise HTTPException(
                 status_code=400,
-                detail=f"source_repo_path does not exist or is not a directory: {src}",
+                detail="source_repo_path does not exist or is not a directory.",
             )
-        shutil.copytree(src, workspace, ignore=COPY_IGNORE)
+        if _is_blocked_source(src):
+            raise HTTPException(
+                status_code=400,
+                detail="source_repo_path points to a protected directory and cannot be mounted.",
+            )
+        shutil.copytree(src, workspace, symlinks=True, ignore=_safe_copy_ignore)
     else:
         workspace.mkdir(parents=True, exist_ok=True)
     return workspace
 
 
+def _sanitize_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {}
+    for k, v in payload.items():
+        if isinstance(v, str):
+            sanitized[k] = redact_secrets(v)
+        elif isinstance(v, dict):
+            sanitized[k] = _sanitize_payload(v)
+        else:
+            sanitized[k] = v
+    return sanitized
+
+
 def _emit_and_store(session_id: str, event_type: str, payload: dict[str, Any]) -> None:
-    record = append_event(session_id, event_type, payload)
+    record = append_event(session_id, event_type, _sanitize_payload(payload))
     event_bus.publish(session_id, record)
 
 
@@ -193,8 +288,8 @@ def health() -> dict[str, Any]:
     try:
         get_sandbox().client.ping()
         docker_ok = True
-    except Exception as exc:
-        docker_error = str(exc)
+    except Exception:
+        docker_error = "Docker engine is not running or unreachable."
 
     return {
         "status": "ok",
