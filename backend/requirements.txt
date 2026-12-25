@@ -1,5 +1,11 @@
-# Core runtime for Step 3 (Docker sandbox + Gemini/LiteLLM agent loop)
+# Core runtime
 docker>=7.1.0
 litellm>=1.50.0
 python-dotenv>=1.0.1
 pydantic>=2.8.0
+pydantic-settings>=2.4.0
+
+# Backend API & SQLite persistence (Step 4)
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+sqlalchemy>=2.0.32
