@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -33,12 +34,28 @@ def run_agent_loop(
     max_retries: int = 3,
     command_timeout_sec: int = 60,
     on_event: EventCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> AgentResult:
     """Single-agent ReAct loop with a strict retry limit of `max_retries` (default 3)."""
 
     def emit(event_type: str, payload: dict[str, Any]) -> None:
         if on_event:
             on_event(event_type, payload)
+
+    def cancelled(step: int, tokens: int, retries: int) -> AgentResult:
+        diff = sandbox.git_diff(sandbox_id)
+        msg = "Run canceled by user."
+        emit("diff", {"diff": diff})
+        emit("done", {"status": "canceled", "message": msg, "steps": step, "tokens": tokens})
+        return AgentResult(
+            status="canceled",
+            final_message=msg,
+            diff=diff,
+            steps_taken=step,
+            total_tokens=tokens,
+            failed_retries=retries,
+            messages=messages,
+        )
 
     executor = ToolExecutor(
         sandbox=sandbox,
@@ -59,6 +76,9 @@ def run_agent_loop(
     emit("status", {"message": f"Starting agent ({llm.model}, max_retries={max_retries})"})
 
     for step in range(1, max_steps + 1):
+        if cancel_event and cancel_event.is_set():
+            return cancelled(step - 1, total_tokens, max(consecutive_errors, failed_command_retries))
+
         try:
             response = llm.complete(messages=messages, tools=TOOL_SCHEMAS)
         except Exception as exc:
@@ -96,6 +116,9 @@ def run_agent_loop(
 
         # Execute each requested tool call inside the sandbox.
         for tc in response.tool_calls:
+            if cancel_event and cancel_event.is_set():
+                return cancelled(step, total_tokens, max(consecutive_errors, failed_command_retries))
+
             args, parse_err = tc.parse_args()
             if parse_err is not None:
                 output = f"ERROR: {parse_err}"
