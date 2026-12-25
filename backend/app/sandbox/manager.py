@@ -149,11 +149,29 @@ class DockerSandboxManager(SandboxManager):
     def git_diff(self, sandbox_id: str) -> str:
         status = self.exec_command(sandbox_id, "git status --short", timeout_sec=15)
         diff = self.exec_command(sandbox_id, "git diff", timeout_sec=15)
+        untracked = self.exec_command(
+            sandbox_id, "git ls-files --others --exclude-standard", timeout_sec=15
+        )
         parts = []
         if status.stdout.strip():
             parts.append(f"### Changed files\n{status.stdout.strip()}")
+        diff_chunks = []
         if diff.stdout.strip():
-            parts.append(f"### Diff\n{diff.stdout.strip()}")
+            diff_chunks.append(diff.stdout.strip())
+        for rel in untracked.stdout.splitlines():
+            rel = rel.strip()
+            if not rel:
+                continue
+            # `git diff --no-index` exits 1 when files differ, which is expected
+            new_diff = self.exec_command(
+                sandbox_id,
+                f"git diff --no-index -- /dev/null {shlex.quote(rel)}",
+                timeout_sec=10,
+            )
+            if new_diff.stdout.strip():
+                diff_chunks.append(new_diff.stdout.strip())
+        if diff_chunks:
+            parts.append("### Diff\n" + "\n\n".join(diff_chunks))
         return "\n\n".join(parts) if parts else "(no changes)"
 
     def stop_and_remove(self, sandbox_id: str) -> None:
