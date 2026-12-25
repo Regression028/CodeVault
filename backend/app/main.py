@@ -189,8 +189,9 @@ class RunPromptRequest(BaseModel):
 
 def _prepare_workspace(session_id: str, source_repo_path: str | None) -> Path:
     workspace = settings.resolved_workspaces_dir / session_id
-    if source_repo_path:
-        src = Path(source_repo_path).expanduser().resolve()
+    cleaned = (source_repo_path or "").strip()
+    if cleaned:
+        src = Path(cleaned).expanduser().resolve()
         if not src.exists() or not src.is_dir():
             raise HTTPException(
                 status_code=400,
@@ -201,7 +202,18 @@ def _prepare_workspace(session_id: str, source_repo_path: str | None) -> Path:
                 status_code=400,
                 detail="source_repo_path points to a protected directory and cannot be mounted.",
             )
-        shutil.copytree(src, workspace, symlinks=True, ignore=_safe_copy_ignore)
+        try:
+            shutil.copytree(src, workspace, symlinks=True, ignore=_safe_copy_ignore)
+        except OSError as exc:
+            if workspace.exists():
+                shutil.rmtree(workspace, ignore_errors=True)
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Could not copy source_repo_path ({exc.__class__.__name__}: "
+                    f"{exc.strerror or 'permission or I/O error'})."
+                ),
+            ) from exc
     else:
         workspace.mkdir(parents=True, exist_ok=True)
     return workspace
